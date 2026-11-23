@@ -141,11 +141,15 @@ Sur le détecteur 1 classe, où la première raison ne joue pas, les deux calcul
 .venv/Scripts/python -m src.app        # puis ouvrir http://127.0.0.1:7860
 ```
 
-- Déposer une image satellite, ou choisir un des 6 exemples (images du test, jamais vues à l'entraînement).
+- Déposer une image satellite, choisir un des 6 exemples, ou cliquer sur « Image du test au hasard »
+  (une des 200 images du test, jamais vues à l'entraînement ni utilisées pour les réglages).
 - Choisir l'approche ; le seuil de confiance prend la valeur choisie sur la validation, et reste réglable.
 - Si l'image vient du dataset, chaque prédiction est comparée à la vérité terrain : vert = correct,
   orange = mauvaise classe, rouge = fausse détection, pointillés rouges = avion manqué.
 - Le tableau liste chaque détection (classe, score, verdict, coordonnées de la boîte).
+- « Scores en direct » tire au hasard 10 à 200 images du test et recalcule précision, rappel et F1 de
+  chaque approche, à son seuil de validation, avec `src/detection_metrics.py`. Sur les 200 images, on
+  retrouve exactement les scores du tableau ci-dessus (environ 1 min sur GPU).
 
 Les modèles sont chargés une fois au démarrage, avec un premier passage à vide pour que la
 première analyse de la démo soit rapide. Options `--host 0.0.0.0` (accès depuis un autre poste),

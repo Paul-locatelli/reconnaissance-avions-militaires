@@ -1,13 +1,17 @@
 """Interface de démonstration (Gradio) : détection et classification d'avions militaires.
 
-On dépose une image satellite, ou on choisit un exemple du test : l'interface affiche les
-avions trouvés, leur classe et leur score, avec l'approche choisie. Si l'image vient du
-dataset, chaque prédiction est comparée à la vérité terrain (couleur et verdict).
+On dépose une image satellite, on choisit un exemple ou on tire une image du test au hasard :
+l'interface affiche les avions trouvés, leur classe et leur score, avec l'approche choisie. Si
+l'image vient du dataset, chaque prédiction est comparée à la vérité terrain (couleur et verdict).
+
+« Scores en direct » recalcule précision, rappel et F1 de chaque approche sur des images du test
+tirées au hasard, avec le même code de métriques que la comparaison du rapport.
 
 Usage : python -m src.app [--host 127.0.0.1] [--port 7860]
 Puis ouvrir http://127.0.0.1:7860
 """
 import argparse
+import random
 import time
 from collections import Counter
 from pathlib import Path
@@ -16,9 +20,9 @@ import gradio as gr
 import numpy as np
 import pandas as pd
 
-from src.compare_models import validation_thresholds
-from src.config import BASELINE_WEIGHTS, CLASSIFIER_WEIGHTS, DETECTOR_WEIGHTS, RAW_DIR, SPLITS_DIR, USE_TTA
-from src.detection_metrics import CORRECT, FALSE_POSITIVE, WRONG_CLASS, compare_to_ground_truth
+from src.compare_models import SUMMARY_PATH, validation_thresholds
+from src.config import BASELINE_WEIGHTS, CLASSES, CLASSIFIER_WEIGHTS, DETECTOR_WEIGHTS, RAW_DIR, SPLITS_DIR, USE_TTA
+from src.detection_metrics import CORRECT, FALSE_POSITIVE, WRONG_CLASS, compare_to_ground_truth, evaluate
 from src.drawing import LEGEND, LEGEND_NO_TRUTH, draw_detections
 from src.images import read_image
 from src.pipeline import TwoStageRecognizer, YoloRecognizer
@@ -26,6 +30,7 @@ from src.voc import load_annotations, read_split
 
 EXAMPLES = ["3607", "1749", "3821", "1680", "2477", "539"]  # images du test, jamais vues à l'entraînement
 COLUMNS = ["n°", "classe", "score", "verdict", "x1", "y1", "x2", "y2"]
+SCORE_COLUMNS = ["approche", "seuil", "précision", "rappel", "F1", "F1 rapport (200 images)", "ms / image"]
 
 
 def count(n: int, singular: str, plural: str) -> str:
@@ -52,7 +57,44 @@ class Demo:
     def __init__(self, recognizers: dict):
         self.recognizers = recognizers
         self.annotations = load_annotations() if (RAW_DIR / "annotations").exists() else {}
-        self.test_ids = set(read_split(SPLITS_DIR / "test.txt")) if self.annotations else set()
+        test = read_split(SPLITS_DIR / "test.txt") if self.annotations else []
+        self.test_list = [i for i in test if (RAW_DIR / "images" / f"{i}.jpg").exists()]
+        self.test_ids = set(self.test_list)
+
+    def random_test_image(self) -> str | None:
+        """Une image du test au hasard : jamais vue à l'entraînement ni utilisée pour les réglages."""
+        return str(RAW_DIR / "images" / f"{random.choice(self.test_list)}.jpg") if self.test_list else None
+
+    def live_scores(self, n_images, progress=gr.Progress()):
+        """Précision, rappel et F1 de chaque approche, à son seuil de validation, sur les mêmes images du test."""
+        if not self.test_list:
+            return "Dataset absent : les scores en direct ont besoin des images et des annotations du test.", None
+        ids = random.sample(self.test_list, min(int(n_images), len(self.test_list)))
+        annotations = {i: self.annotations[i] for i in ids}
+        images = {i: read_image(RAW_DIR / "images" / f"{i}.jpg") for i in ids}
+        thresholds = validation_thresholds()
+        report_f1 = dict(pd.read_csv(SUMMARY_PATH)[["approche", "f1"]].values) if SUMMARY_PATH.exists() else {}
+
+        rows = []
+        for label, recognizer in self.recognizers.items():
+            start, predictions = time.perf_counter(), {}
+            for i in progress.tqdm(ids, desc=label):
+                predictions[i] = recognizer.predict(images[i])
+            ms = (time.perf_counter() - start) * 1000 / len(ids)
+            threshold = thresholds.get(label, 0.5)
+            g = evaluate(predictions, annotations, CLASSES, threshold).iloc[-1]
+            rows.append({"approche": label, "seuil": threshold, "précision": round(g.precision, 3),
+                         "rappel": round(g.rappel, 3), "F1": round(g.f1, 3),
+                         "F1 rapport (200 images)": round(report_f1[label], 3) if label in report_f1 else "",
+                         "ms / image": round(ms)})
+
+        n_planes = sum(len(a.boxes) for a in annotations.values())
+        text = (f"### Scores sur {count(len(ids), 'image', 'images')} du test tirées au hasard "
+                f"({count(n_planes, 'avion', 'avions')})\n\n"
+                "Chaque approche est jugée sur les mêmes images, à son seuil choisi sur la validation. "
+                "Sur peu d'images, le F1 varie d'un tirage à l'autre ; sur les 200, il retombe exactement "
+                "sur celui du rapport.")
+        return text, pd.DataFrame(rows, columns=SCORE_COLUMNS)
 
     def ground_truth(self, image_path: str, image: np.ndarray):
         """Annotation de l'image si elle vient du dataset (même nom et mêmes dimensions)."""
@@ -114,7 +156,9 @@ def build_app(demo: Demo) -> gr.Blocks:
                 with gr.Row():
                     compare = gr.Checkbox(value=True, label="Comparer à la vérité terrain")
                     labels = gr.Checkbox(value=True, label="Étiquettes")
-                run = gr.Button("Analyser", variant="primary")
+                with gr.Row():
+                    pick = gr.Button("Image du test au hasard", interactive=bool(demo.test_list))
+                    run = gr.Button("Analyser", variant="primary")
                 if examples:
                     gr.Examples(examples, inputs=image_in, label="Exemples (images du test)", examples_per_page=6)
             with gr.Column(scale=3):
@@ -122,7 +166,19 @@ def build_app(demo: Demo) -> gr.Blocks:
                 summary = gr.Markdown()
         table = gr.Dataframe(headers=COLUMNS, label="Détections", interactive=False, max_height=320)
 
+        gr.Markdown("## Scores en direct\nPrécision, rappel et F1 recalculés devant vous, sur des images du test "
+                    "tirées au hasard, avec le même code que la comparaison du rapport.")
+        with gr.Row():
+            n_images = gr.Slider(10, max(len(demo.test_list), 10), value=min(50, max(len(demo.test_list), 10)),
+                                 step=10, label="Nombre d'images du test", scale=3)
+            score_run = gr.Button("Calculer les scores", variant="primary", scale=1,
+                                  interactive=bool(demo.test_list))
+        score_text = gr.Markdown()
+        score_table = gr.Dataframe(headers=SCORE_COLUMNS, label="Scores par approche", interactive=False)
+
         inputs, outputs = [image_in, approach, threshold, compare, labels], [image_out, summary, table]
+        pick.click(demo.random_test_image, None, image_in)   # le changement d'image relance l'analyse
+        score_run.click(demo.live_scores, n_images, [score_text, score_table])
         run.click(demo.analyse, inputs, outputs)
         image_in.change(demo.analyse, inputs, outputs)
         threshold.release(demo.analyse, inputs, outputs)
