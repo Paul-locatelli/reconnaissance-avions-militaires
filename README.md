@@ -85,6 +85,9 @@ Après un plantage, `python -m src.train_yolo --name <nom> --resume` reprend dep
 checkpoint, et `python -m src.train_classifier --name <nom> --eval-only` refait seulement le test.
 
 Les poids sont écrits dans `runs/` (non versionné, publié dans la release v1.0), les scores dans `reports/`.
+Pour lire les scores dans Excel, ouvrir `reports/resultats.xlsx` (un onglet par tableau), régénéré par
+`python -m src.export_excel` : les CSV, ouverts directement, tiennent dans une seule colonne sous un Excel
+réglé en français.
 
 ### Résultats sur le test (200 images, 1287 avions)
 
@@ -232,6 +235,7 @@ src/
 ├── pipeline.py         les deux approches derrière la même interface predict(image)
 ├── detection_metrics.py  AP, mAP, précision, rappel, F1 codés à la main (style COCO)
 ├── compare_models.py   comparaison des deux approches sur le test
+├── export_excel.py     classeur Excel des scores (reports/resultats.xlsx)
 ├── drawing.py          dessin des boîtes et des verdicts
 ├── app.py              interface de démonstration (Gradio)
 └── annotate_corpus.py  annotation d'un corpus d'images (XML Pascal VOC + images annotées)

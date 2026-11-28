@@ -7,6 +7,7 @@ timm
 opencv-python
 numpy
 pandas
+openpyxl
 matplotlib
 scikit-learn
 tqdm
