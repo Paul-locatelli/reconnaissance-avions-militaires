@@ -7,6 +7,10 @@ une image satellite et déterminer leur modèle (20 classes, A1 à A20).
 - Corpus de test annoté par le modèle : [corpus_test_annote.zip](https://github.com/Paul-locatelli/reconnaissance-avions-militaires/releases/download/v1.0/corpus_test_annote.zip)
 - Poids des modèles entraînés : [poids_modeles.zip](https://github.com/Paul-locatelli/reconnaissance-avions-militaires/releases/download/v1.0/poids_modeles.zip)
   (release [v1.0](https://github.com/Paul-locatelli/reconnaissance-avions-militaires/releases/tag/v1.0))
+- Visite guidée du projet : [notebooks/projet_avions.ipynb](notebooks/projet_avions.ipynb)
+  [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/Paul-locatelli/reconnaissance-avions-militaires/blob/main/notebooks/projet_avions.ipynb)
+  (données, découpage, pipeline, résultats recalculés et démo ; dans Colab, placer `student-dataset 2`
+  à la racine de son Google Drive)
 
 ## Installation
 
@@ -239,4 +243,7 @@ src/
 ├── drawing.py          dessin des boîtes et des verdicts
 ├── app.py              interface de démonstration (Gradio)
 └── annotate_corpus.py  annotation d'un corpus d'images (XML Pascal VOC + images annotées)
+
+notebooks/
+└── projet_avions.ipynb visite guidée du projet, exécutable dans Google Colab
 ```
